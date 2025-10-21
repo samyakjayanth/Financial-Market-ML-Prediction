@@ -12,9 +12,9 @@ from sklearn.ensemble import RandomForestRegressor
 import xgboost as xgb
 from sklearn.linear_model import Lasso
 
-# --- 1. Download Data ---
+# data
 api_key = "7f9d8f82886e484d8faa589b1d7635bc"
-symbol = "NVDA" # using Tesla, JPMorgan, SPY, among others //  havent done DUK yet start there
+symbol = "NVDA" # using Tesla, JPMorgan, SPY, among others
 interval = "1day"
 url = f"https://api.twelvedata.com/time_series?symbol={symbol}&interval={interval}&apikey={api_key}&outputsize=5000"
 
@@ -32,7 +32,7 @@ for col in ["open","high","low","close","volume"]:
 print(df.head())
 #print(df.tail())
 
-# --- 2. Feature Engineering ---
+# feature Engineering
 def add_tech_indicators(df):
     df["ma5"] = df["close"].rolling(window=5).mean()
     df["ma10"] = df["close"].rolling(window=10).mean()
@@ -75,7 +75,7 @@ df['atr_30'] = df['tr'].rolling(window=30).mean()
 
 df = df.dropna().reset_index(drop=True)
 
-# --- 3. Create LSTM Windowed Data ---
+# LSTM Windowed Data
 FEATURE_COLS = [
     'open', 'high', 'low', 'close', 'volume', 'ma5', 'ma10', 'rsi14', 'returns', 'vol_ma5', 'high_low_range', 'support', 'resistance', 'last_close', 'return_5d_mean', 'atr_5', 'atr_14'
 ]
@@ -95,24 +95,24 @@ def create_lstm_windowed(df, window=15):
 window_size = 15
 X, y = create_lstm_windowed(df, window=window_size)
 
-# --- 4. Train/Test Split (No Shuffle) ---
+# Train/Test Split (No Shuffle)
 split = int(0.8 * len(X))
 X_train, X_test = X[:split], X[split:]
 y_train, y_test = y[:split], y[split:]
 
-# --- 5. Feature Scaling (fit scaler ONLY on train) ---
+# Feature Scaling (fit scaler ONLY on train) 
 n_features = X.shape[2]
 x_scalers = [StandardScaler() for _ in range(n_features)]
 for i in range(n_features):
     X_train[:,:,i] = x_scalers[i].fit_transform(X_train[:,:,i])
     X_test[:,:,i] = x_scalers[i].transform(X_test[:,:,i])
 
-# --- 6. Target Scaling (fit scaler ONLY on train) ---
+# Target Scaling (fit scaler ONLY on train) 
 y_scaler = StandardScaler()
 y_train_scaled = y_scaler.fit_transform(y_train)
 y_test_scaled = y_scaler.transform(y_test)
 
-# --- 7. Convert to torch tensors ---
+# Convert to torch tensors 
 X_train_t = torch.tensor(X_train, dtype=torch.float32)
 y_train_t = torch.tensor(y_train_scaled, dtype=torch.float32)
 X_test_t = torch.tensor(X_test, dtype=torch.float32)
@@ -121,7 +121,7 @@ y_test_t = torch.tensor(y_test_scaled, dtype=torch.float32)
 train_dataset = TensorDataset(X_train_t, y_train_t)
 train_loader = DataLoader(train_dataset, batch_size=32, shuffle=False)  # NO shuffle for time series
 
-# --- 8. LSTM Model ---
+# ----------------------------------------------------- LSTM NN ----------------------------------------------------
 class CandleLSTM(nn.Module):
     def __init__(self, n_features, hidden_size=64, num_layers=2):
         super().__init__()
@@ -141,7 +141,7 @@ model = CandleLSTM(n_features=n_features, hidden_size=64, num_layers=2)
 optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 criterion = nn.MSELoss()
 
-# --- 9. Training ---
+# training
 losses = []
 epochs = 60
 for epoch in range(epochs):
@@ -167,7 +167,7 @@ plt.ylabel("Loss")
 plt.grid()
 plt.show()
 
-# --- 10. Evaluation: Inverse transform to real price for comparison ---
+# evaluation: inverse transform to real price for comparison 
 model.eval()
 with torch.no_grad():
     preds_scaled = model(X_test_t).numpy()
@@ -187,7 +187,7 @@ plt.show()
 mse = mean_squared_error(y_true[:,3], preds[:,3])
 print(f"LSTM Model MSE (Close): {mse:.4f}")
 
-# --- 11. Baseline (Previous Close) ---
+# baseline (previous close)
 baseline_pred = y_true[:-1,3]
 baseline_true = y_true[1:,3]
 baseline_mse = mean_squared_error(baseline_true, baseline_pred)
@@ -208,7 +208,7 @@ actual_close = y_true[1:, 3]
 prev_open_mse = mean_squared_error(actual_close, prev_open_pred)
 print(f"Baseline MSE (Next=Prev Open): {prev_open_mse:.4f}")
 
-# Your model
+# model
 model_up = (preds[1:, 3] > y_true[:-1, 3]).astype(int)
 real_up = (y_true[1:, 3] > y_true[:-1, 3]).astype(int)
 accuracy = (model_up == real_up).mean()
@@ -282,7 +282,7 @@ preds_scaled = linreg.predict(X_test_flat)
 preds = y_scaler.inverse_transform(preds_scaled)
 y_true = y_scaler.inverse_transform(y_test_scaled)
 
-# --- Print Metrics (identical to LSTM block) ---
+#  Print Metrics (identical to LSTM block)
 
 # MSE
 mse = mean_squared_error(y_true[:,3], preds[:,3])
@@ -311,7 +311,7 @@ baseline_acc = (baseline_up == real_up).mean()
 print(f"Model Directional Accuracy: {accuracy:.2%}")
 print(f"Baseline (Always Up) Accuracy: {baseline_acc:.2%}")
 
-# --- Permutation Feature Importance ---
+#  Permutation Feature Importance
 def permutation_importance_sklearn(model, X, y_true, y_scaler, feature_names, base_mse=None):
     n_features = X.shape[2]
     importances = []
@@ -371,7 +371,7 @@ preds_scaled = rf.predict(X_test_flat)
 preds = y_scaler.inverse_transform(preds_scaled)
 y_true = y_scaler.inverse_transform(y_test_scaled)
 
-# --- Print Metrics (same as LSTM & LinReg) ---
+#  Print Metrics (same as LSTM & LinReg) 
 
 # MSE
 mse = mean_squared_error(y_true[:,3], preds[:,3])
@@ -442,7 +442,7 @@ if preds_scaled.ndim == 1:
 preds = y_scaler.inverse_transform(preds_scaled)
 y_true = y_scaler.inverse_transform(y_test_scaled)
 
-# --- Print Metrics (same as LSTM & LinReg & RF) ---
+#  Print Metrics (same as LSTM & LinReg & RF) 
 
 # MSE
 mse = mean_squared_error(y_true[:,3], preds[:,3])
@@ -471,7 +471,7 @@ baseline_acc = (baseline_up == real_up).mean()
 print(f"Model Directional Accuracy: {accuracy:.2%}")
 print(f"Baseline (Always Up) Accuracy: {baseline_acc:.2%}")
 
-# --- Permutation Feature Importance ---
+# Permutation Feature Importance
 # (Use the same permutation_importance_sklearn function as RF & LinReg)
 importances_xgb = permutation_importance_sklearn(
     xgb_model, X_test, y_true, y_scaler, FEATURE_COLS
@@ -515,7 +515,7 @@ if preds_scaled.ndim == 1:
 preds = y_scaler.inverse_transform(preds_scaled)
 y_true = y_scaler.inverse_transform(y_test_scaled)
 
-# --- Print Metrics (same as all other models) ---
+# Print metrics
 
 # MSE
 mse = mean_squared_error(y_true[:,3], preds[:,3])
@@ -544,7 +544,7 @@ baseline_acc = (baseline_up == real_up).mean()
 print(f"Model Directional Accuracy: {accuracy:.2%}")
 print(f"Baseline (Always Up) Accuracy: {baseline_acc:.2%}")
 
-# --- Permutation Feature Importance ---
+# Permutation Feature Importance
 importances_lasso = permutation_importance_sklearn(
     lasso, X_test, y_true, y_scaler, FEATURE_COLS
 )
